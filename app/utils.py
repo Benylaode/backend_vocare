@@ -22,6 +22,14 @@ def get_ai_model(default="gpt-5.4-mini"):
     return os.getenv("API_MODEL", default)
 
 
+def get_embedding_model_name():
+    """Return local SentenceTransformer directory in container, or HF repo ID locally."""
+    local_path = "/app/models/all-MiniLM-L6-v2"
+    if os.path.isdir(local_path):
+        return local_path
+    return os.getenv("EMBEDDING_MODEL", "sentence-transformers/all-MiniLM-L6-v2")
+
+
 def create_chat_completion(messages, temperature=None, model=None, reasoning_effort=None):
     """Call Chat Completions with model-appropriate reasoning/temperature params."""
     client = get_openai_client()

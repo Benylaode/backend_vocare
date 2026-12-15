@@ -3,7 +3,7 @@ from flask import Blueprint, request, jsonify
 from app.model import db, Intervensi, Patient
 import os
 from datetime import datetime
-from app.utils import get_openai_client, get_ai_model
+from app.utils import get_openai_client, get_ai_model, get_embedding_model_name
 from sentence_transformers import SentenceTransformer
 import json
 import faiss
@@ -14,7 +14,7 @@ import re
 client = get_openai_client()
 api_model = get_ai_model()
 
-model = SentenceTransformer("sentence-transformers/all-MiniLM-L6-v2")
+model = SentenceTransformer(get_embedding_model_name())
 
 FAISS_INDEX_FILE = "app/faisses/siki-slki-sdki/siki-slki-sdki.faiss"
 MAPPING_FILE = "app/faisses/siki-slki-sdki/siki-slki-sdki.pkl"

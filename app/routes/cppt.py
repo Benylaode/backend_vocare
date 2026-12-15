@@ -4,7 +4,7 @@ from app.model import db, CPPT, Patient, Laporan, User
 from flask_jwt_extended import jwt_required, get_jwt_identity
 import os, json, pickle
 from datetime import datetime, time
-from app.utils import get_openai_client, get_ai_model, create_chat_completion
+from app.utils import get_openai_client, get_ai_model, create_chat_completion, get_embedding_model_name
 import re
 import numpy as np
 import faiss
@@ -16,7 +16,7 @@ api_model = get_ai_model()
 
 # Inisialisasi Model Embedding untuk RAG
 try:
-    model = SentenceTransformer("sentence-transformers/all-MiniLM-L6-v2")
+    model = SentenceTransformer(get_embedding_model_name())
 except Exception as e:
     print(f"Warning: Failed to load SentenceTransformer: {e}")
     model = None

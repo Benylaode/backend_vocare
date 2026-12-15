@@ -2,7 +2,7 @@ from flask import Blueprint, request, jsonify
 from app.model import db, Laporan, Patient, User
 import os, json, pickle, re, gc
 from datetime import datetime
-from app.utils import get_openai_client, get_ai_model, create_chat_completion
+from app.utils import get_openai_client, get_ai_model, create_chat_completion, get_embedding_model_name
 from sentence_transformers import SentenceTransformer
 import faiss
 from flask_jwt_extended import jwt_required, get_jwt_identity
@@ -35,7 +35,7 @@ def get_embedding_model():
     global _embedding_model
     if _embedding_model is None:
         print("INFO: Loading Embedding Model...")
-        _embedding_model = SentenceTransformer("sentence-transformers/all-MiniLM-L6-v2")
+        _embedding_model = SentenceTransformer(get_embedding_model_name())
     return _embedding_model
 
 def load_dual_indexes(base_dir):

@@ -6,7 +6,7 @@ import faiss
 import numpy as np
 import os
 from datetime import datetime
-from app.utils import get_openai_client, get_ai_model, create_chat_completion
+from app.utils import get_openai_client, get_ai_model, create_chat_completion, get_embedding_model_name
 from sentence_transformers import SentenceTransformer
 import pickle
 import re
@@ -16,7 +16,7 @@ from sqlalchemy import or_
 client = get_openai_client()
 api_model = get_ai_model()
 
-model = SentenceTransformer("sentence-transformers/all-MiniLM-L6-v2")
+model = SentenceTransformer(get_embedding_model_name())
 
 assesment_bp = Blueprint("assesment_bp", __name__, url_prefix="/assesments")
 
