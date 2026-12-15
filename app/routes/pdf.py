@@ -7,15 +7,21 @@ import os
 from flask import Blueprint, request, jsonify
 import faiss
 from sentence_transformers import SentenceTransformer
-from app.utils import role_required
+from app.utils import role_required, get_embedding_model_name
 from flask_jwt_extended import jwt_required
 import pickle
 import re
 
 # Init model
 try:
-    model = SentenceTransformer("all-MiniLM-L6-v2")
-    reader = easyocr.Reader(['id', 'en'])
+    model = SentenceTransformer(get_embedding_model_name())
+    _easyocr_dir = "/app/.EasyOCR" if os.path.isdir("/app/.EasyOCR") else None
+    reader = easyocr.Reader(
+        ['id', 'en'],
+        gpu=False,
+        model_storage_directory=_easyocr_dir,
+        download_enabled=(_easyocr_dir is None),
+    )
 except ImportError as e:
     print(f"Error initializing models: {e}. Please ensure you have sentence-transformers and easyocr installed.")
     model = None
