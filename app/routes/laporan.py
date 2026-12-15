@@ -2,8 +2,7 @@ from flask import Blueprint, request, jsonify
 from app.model import db, Laporan, Patient, User
 import os, json, pickle, re, gc
 from datetime import datetime
-from dotenv import load_dotenv
-from openai import OpenAI
+from app.utils import get_openai_client, get_ai_model, create_chat_completion
 from sentence_transformers import SentenceTransformer
 import faiss
 from flask_jwt_extended import jwt_required, get_jwt_identity
@@ -12,14 +11,8 @@ import numpy as np
 # ==========================================================
 # KONFIGURASI & ENV
 # ==========================================================
-load_dotenv()
-api_key = os.getenv("OPENROUTER_API_KEY_KU")
-api_model = os.getenv("API_MODEL")
-
-client = OpenAI(
-    base_url="https://openrouter.ai/api/v1",
-    api_key=api_key,
-)
+client = get_openai_client()
+api_model = get_ai_model()
 
 # Konfigurasi Path
 BASE_DIR = "app/faisses/siki-slki-sdki"
@@ -130,8 +123,7 @@ def structure_query_with_llm(raw_query):
     TEMUAN KLINIS (Objektif): [Isi data objektif, jika tidak ada tulis '-']
     """
     try:
-        completion = client.chat.completions.create(
-            model=api_model,
+        completion = create_chat_completion(
             messages=[
                 {"role": "system", "content": system_prompt},
                 {"role": "user", "content": raw_query}
@@ -314,8 +306,7 @@ Lalu SALIN SEMUA ISINYA ke dalam JSON tanpa pengurangan sedikitpun.
 
     # --- 3. EXECUTE LLM ---
     try:
-        completion = client.chat.completions.create(
-            model=api_model,
+        completion = create_chat_completion(
             temperature=0.1,
             messages=[
                 {"role": "system", "content": system_prompt},
@@ -336,20 +327,19 @@ Lalu SALIN SEMUA ISINYA ke dalam JSON tanpa pengurangan sedikitpun.
     assess_str = parsed.get("assessment", "")
     if not assess_str or assess_str == "-": assess_str = "Diagnosa Keperawatan"
 
-    laporan = Laporan(
-        patient=patient,
-        user_id=user_id,
-        tanggal=datetime.utcnow(),
-        subjective=parsed.get("subjective", "-"),
-        objective=parsed.get("objective", "-"),
-        assessment=assess_str,
-        plan=parsed.get("plan", "-"),
-        tindakan_lanjutan=parsed.get("tindakan_lanjutan", "-"),
-        keterangan=parsed.get("keterangan", ""),
-        SDKI=json.dumps(parsed.get("SDKI", [])),
-        SIKI=json.dumps(parsed.get("SIKI", [])),
-        SLKI=json.dumps(parsed.get("SLKI", []))
-    )
+    laporan = Laporan()
+    laporan.patient = patient
+    laporan.user_id = user_id
+    laporan.tanggal = datetime.utcnow()
+    laporan.subjective = parsed.get("subjective", "-")
+    laporan.objective = parsed.get("objective", "-")
+    laporan.assessment = assess_str
+    laporan.plan = parsed.get("plan", "-")
+    laporan.tindakan_lanjutan = parsed.get("tindakan_lanjutan", "-")
+    laporan.keterangan = parsed.get("keterangan", "")
+    laporan.SDKI = json.dumps(parsed.get("SDKI", []))
+    laporan.SIKI = json.dumps(parsed.get("SIKI", []))
+    laporan.SLKI = json.dumps(parsed.get("SLKI", []))
 
     db.session.add(laporan)
     db.session.commit()

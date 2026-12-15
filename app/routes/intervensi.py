@@ -3,8 +3,7 @@ from flask import Blueprint, request, jsonify
 from app.model import db, Intervensi, Patient
 import os
 from datetime import datetime
-from dotenv import load_dotenv
-from openai import OpenAI
+from app.utils import get_openai_client, get_ai_model
 from sentence_transformers import SentenceTransformer
 import json
 import faiss
@@ -12,14 +11,8 @@ import numpy as np
 import pickle
 import re
 
-load_dotenv()
-api_key = os.getenv("OPENROUTER_API_KEY_KU")
-api_model = os.getenv("API_MODEL")
-
-client = OpenAI(
-    base_url="https://openrouter.ai/api/v1",
-    api_key=api_key,
-)
+client = get_openai_client()
+api_model = get_ai_model()
 
 model = SentenceTransformer("sentence-transformers/all-MiniLM-L6-v2")
 

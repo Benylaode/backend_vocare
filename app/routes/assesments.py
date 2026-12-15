@@ -6,22 +6,15 @@ import faiss
 import numpy as np
 import os
 from datetime import datetime
-from dotenv import load_dotenv
-from openai import OpenAI
+from app.utils import get_openai_client, get_ai_model, create_chat_completion
 from sentence_transformers import SentenceTransformer
 import pickle
 import re
 import json
 from sqlalchemy import or_
 
-load_dotenv()
-api_key = os.getenv("OPENROUTER_API_KEY_KU")
-api_model = os.getenv("API_MODEL")
-
-client = OpenAI(
-    base_url="https://openrouter.ai/api/v1",
-    api_key=api_key,
-)
+client = get_openai_client()
+api_model = get_ai_model()
 
 model = SentenceTransformer("sentence-transformers/all-MiniLM-L6-v2")
 
@@ -223,8 +216,7 @@ def create_assesment():
         Query baru pasien: {query}
         """
 
-        completion = client.chat.completions.create(
-            model=api_model,
+        completion = create_chat_completion(
             messages=[
                 {"role": "system", "content": "Anda adalah asisten medis yang menyusun data asesmen."},
                 {"role": "user", "content": prompt},
@@ -240,12 +232,11 @@ def create_assesment():
         return jsonify({"status": 500, "message": f"AI processing failed: {str(e)}"}), 500
 
     # Simpan ke DB
-    new_assesment = Assesment(
-        patient_id=patient.id if patient else None,
-        user_id=user.id, 
-        tanggal=datetime.now(ZoneInfo("Asia/Makassar")).date(),
-        data=parsed_data 
-    )
+    new_assesment = Assesment()
+    new_assesment.patient_id = patient.id if patient else None
+    new_assesment.user_id = user.id
+    new_assesment.tanggal = datetime.now(ZoneInfo("Asia/Makassar")).date()
+    new_assesment.data = parsed_data
     db.session.add(new_assesment)
     db.session.commit()
 
@@ -430,8 +421,7 @@ def get_assesmen_questions():
         2. "perawat" → ARRAY berisi TEPAT 10 instruksi observasi/pemeriksaan fisik.
         """
 
-        completion = client.chat.completions.create(
-            model=api_model,
+        completion = create_chat_completion(
             messages=[{"role": "user", "content": prompt}]
         )
 

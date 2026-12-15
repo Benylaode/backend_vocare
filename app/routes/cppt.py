@@ -4,19 +4,15 @@ from app.model import db, CPPT, Patient, Laporan, User
 from flask_jwt_extended import jwt_required, get_jwt_identity
 import os, json, pickle
 from datetime import datetime, time
-from dotenv import load_dotenv
-from openai import OpenAI
+from app.utils import get_openai_client, get_ai_model, create_chat_completion
 import re
 import numpy as np
 import faiss
 from sentence_transformers import SentenceTransformer
 from datetime import datetime, timezone
 
-
-load_dotenv()
-api_key = os.getenv("OPENROUTER_API_KEY_KU")
-api_model = os.getenv("API_MODEL")
-client = OpenAI(base_url="https://openrouter.ai/api/v1", api_key=api_key)
+client = get_openai_client()
+api_model = get_ai_model()
 
 # Inisialisasi Model Embedding untuk RAG
 try:
@@ -217,9 +213,8 @@ def create_cppt():
     """
 
     try:
-        completion = client.chat.completions.create(
-            model=api_model,
-            temperature=0.1, # Sangat rendah untuk meminimalisir 'mengarang'
+        completion = create_chat_completion(
+            temperature=0.1,
             messages=[
                 {"role": "system", "content": system_prompt},
                 {"role": "user", "content": user_prompt_content}
@@ -246,18 +241,17 @@ def create_cppt():
     shift = determine_shift(now)
 
     try:
-        new_cppt = CPPT(
-            patient_id=patient_id, 
-            user_id=user_id, 
-            tanggal=now, 
-            shift=shift,
-            subjective=parsed.get("subjective", "-"),
-            objective=parsed.get("objective", "-"),
-            assessment=parsed.get("assessment", "-"),
-            plan=parsed.get("plan", "-"),
-            keterangan=parsed.get("keterangan", ""),
-            laporan_id=laporan.id if laporan else None 
-        )
+        new_cppt = CPPT()
+        new_cppt.patient_id = patient_id
+        new_cppt.user_id = user_id
+        new_cppt.tanggal = now
+        new_cppt.shift = shift
+        new_cppt.subjective = parsed.get("subjective", "-")
+        new_cppt.objective = parsed.get("objective", "-")
+        new_cppt.assessment = parsed.get("assessment", "-")
+        new_cppt.plan = parsed.get("plan", "-")
+        new_cppt.keterangan = parsed.get("keterangan", "")
+        new_cppt.laporan_id = laporan.id if laporan else None
         
         db.session.add(new_cppt)
         db.session.commit()
