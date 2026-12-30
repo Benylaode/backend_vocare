@@ -12,6 +12,7 @@ migrate = Migrate()
 # Tambahkan parameter test_config=None
 def create_app(test_config=None):
     app = Flask(__name__)
+    app.url_map.strict_slashes = False
 
     if test_config is None:
         app.config.from_object(Config)
