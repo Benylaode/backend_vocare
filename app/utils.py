@@ -1,3 +1,4 @@
+import json
 import os
 import re
 import time
@@ -68,6 +69,50 @@ def create_chat_completion(messages, temperature=None, model=None, reasoning_eff
         completion.choices[0].message.content = cleaned
 
     return completion
+
+
+def flatten_to_text(value):
+    """Convert nested dict/list values from LLM into clean readable Indonesian text."""
+    if value is None:
+        return ""
+    if isinstance(value, str):
+        return value.strip()
+    if isinstance(value, dict):
+        parts = []
+        for k, v in value.items():
+            flat_v = flatten_to_text(v)
+            if not flat_v:
+                continue
+            label = str(k).replace("_", " ").strip().capitalize()
+            parts.append(f"{label}: {flat_v}")
+        return "; ".join(parts)
+    if isinstance(value, list):
+        parts = [flatten_to_text(item) for item in value]
+        return ", ".join(p for p in parts if p)
+    return str(value).strip()
+
+
+def normalize_string_list(value):
+    """Ensure an LLM list field is always a clean list of readable strings."""
+    if value is None:
+        return []
+    if isinstance(value, list):
+        return [flatten_to_text(item) for item in value if flatten_to_text(item)]
+    text = flatten_to_text(value)
+    return [text] if text else []
+
+
+def parse_llm_json(raw_text):
+    """Strip markdown fences/tokens and parse JSON robustly even with surrounding text."""
+    cleaned = re.sub(r"<\｜begin▁of▁sentence｜>", "", (raw_text or "")).strip()
+    cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", cleaned, flags=re.MULTILINE).strip()
+    try:
+        return json.loads(cleaned)
+    except json.JSONDecodeError:
+        match = re.search(r"\{.*\}", cleaned, flags=re.DOTALL)
+        if not match:
+            raise
+        return json.loads(match.group(0))
 
 
 def role_required(*required_roles):

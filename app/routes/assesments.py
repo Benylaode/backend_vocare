@@ -6,7 +6,15 @@ import faiss
 import numpy as np
 import os
 from datetime import datetime
-from app.utils import get_openai_client, get_ai_model, create_chat_completion, get_embedding_model_name
+from app.utils import (
+    get_openai_client,
+    get_ai_model,
+    create_chat_completion,
+    get_embedding_model_name,
+    flatten_to_text,
+    normalize_string_list,
+    parse_llm_json,
+)
 from sentence_transformers import SentenceTransformer
 import pickle
 import re
@@ -38,27 +46,6 @@ def query_contains_rm_keyword(text):
     return any(kw in text.lower() for kw in keywords)
 
 
-def _flatten_to_text(value):
-    """Convert nested dict/list values from LLM into clean readable Indonesian text."""
-    if value is None:
-        return ""
-    if isinstance(value, str):
-        return value.strip()
-    if isinstance(value, dict):
-        parts = []
-        for k, v in value.items():
-            flat_v = _flatten_to_text(v)
-            if not flat_v:
-                continue
-            label = str(k).replace("_", " ").strip().capitalize()
-            parts.append(f"{label}: {flat_v}")
-        return "; ".join(parts)
-    if isinstance(value, list):
-        parts = [_flatten_to_text(item) for item in value]
-        return ", ".join(p for p in parts if p)
-    return str(value).strip()
-
-
 def sanitize_assessment_data(parsed_data):
     """Ensure all Flutter-displayed leaf fields are clean strings (no raw {key: val} maps)."""
     if not isinstance(parsed_data, dict):
@@ -88,21 +75,15 @@ def sanitize_assessment_data(parsed_data):
             cleaned_section = {}
             for sub_k, sub_v in val.items():
                 if key_lower == "pemeriksaan_fisik" and str(sub_k).lower() == "tanda_vital" and isinstance(sub_v, dict):
-                    cleaned_section[sub_k] = {tv_k: _flatten_to_text(tv_v) for tv_k, tv_v in sub_v.items()}
+                    cleaned_section[sub_k] = {tv_k: flatten_to_text(tv_v) for tv_k, tv_v in sub_v.items()}
                 else:
-                    cleaned_section[sub_k] = _flatten_to_text(sub_v)
+                    cleaned_section[sub_k] = flatten_to_text(sub_v)
             target[key] = cleaned_section
         elif key_lower == "masalah_keperawatan":
-            if isinstance(val, list):
-                target[key] = [_flatten_to_text(item) for item in val if _flatten_to_text(item)]
-            elif isinstance(val, dict):
-                target[key] = [f"{str(k).replace('_', ' ').capitalize()}: {_flatten_to_text(v)}" for k, v in val.items() if _flatten_to_text(v)]
-            elif val is not None:
-                text = _flatten_to_text(val)
-                target[key] = [text] if text else []
+            target[key] = normalize_string_list(val)
         elif key_lower in {"keluhan_utama", "alergi", "rencana_asuhan_keperawatan"}:
             if isinstance(val, (dict, list)):
-                target[key] = _flatten_to_text(val)
+                target[key] = flatten_to_text(val)
 
     return parsed_data
 
@@ -381,16 +362,8 @@ STRUKTUR JSON WAJIB:
             ],
         )
         ai_resp = completion.choices[0].message.content
-        ai_json = re.sub(r"<\｜begin▁of▁sentence｜>", "", ai_resp).strip()
-        ai_json = re.sub(r"^```json\s*|\s*```$", "", ai_json, flags=re.MULTILINE).strip()
-        try:
-            parsed_data = json.loads(ai_json)
-        except json.JSONDecodeError:
-            match = re.search(r"\{.*\}", ai_json, flags=re.DOTALL)
-            if not match:
-                raise
-            parsed_data = json.loads(match.group(0))
-        parsed_data = sanitize_assessment_data(parsed_data)
+        ai_json = ai_resp
+        parsed_data = sanitize_assessment_data(parse_llm_json(ai_resp))
 
     except Exception as e:
         parsed_data = {"error": str(e), "raw_response": ai_json if 'ai_json' in locals() else ""}
@@ -591,12 +564,11 @@ def get_assesmen_questions():
         )
 
         ai_resp = completion.choices[0].message.content
-        ai_json = re.sub(r"^```(?:json)?|```$", "", ai_resp.strip(), flags=re.MULTILINE)
-        parsed_questions = json.loads(ai_json)
+        parsed_questions = parse_llm_json(ai_resp)
 
-        # Safety check
-        if "pasien" not in parsed_questions: parsed_questions["pasien"] = []
-        if "perawat" not in parsed_questions: parsed_questions["perawat"] = []
+        # Safety check & flatten to clean string lists
+        parsed_questions["pasien"] = normalize_string_list(parsed_questions.get("pasien"))
+        parsed_questions["perawat"] = normalize_string_list(parsed_questions.get("perawat"))
 
         return jsonify({
             "status": 200,

@@ -4,7 +4,14 @@ from app.model import db, CPPT, Patient, Laporan, User
 from flask_jwt_extended import jwt_required, get_jwt_identity
 import os, json, pickle
 from datetime import datetime, time
-from app.utils import get_openai_client, get_ai_model, create_chat_completion, get_embedding_model_name
+from app.utils import (
+    get_openai_client,
+    get_ai_model,
+    create_chat_completion,
+    get_embedding_model_name,
+    flatten_to_text,
+    parse_llm_json,
+)
 import re
 import numpy as np
 import faiss
@@ -222,8 +229,10 @@ def create_cppt():
         )
         
         ai_resp = completion.choices[0].message.content
-        ai_clean = re.sub(r"^```json\s*|\s*```$", "", ai_resp.strip(), flags=re.MULTILINE)
-        parsed = json.loads(ai_clean)
+        parsed = parse_llm_json(ai_resp)
+        for field in ("subjective", "objective", "assessment", "plan", "keterangan"):
+            if field in parsed and parsed[field] is not None:
+                parsed[field] = flatten_to_text(parsed[field])
         
     except Exception as e:
         print(f"AI/Parsing Error: {e}")

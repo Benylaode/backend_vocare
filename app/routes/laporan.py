@@ -2,7 +2,15 @@ from flask import Blueprint, request, jsonify
 from app.model import db, Laporan, Patient, User
 import os, json, pickle, re, gc
 from datetime import datetime
-from app.utils import get_openai_client, get_ai_model, create_chat_completion, get_embedding_model_name
+from app.utils import (
+    get_openai_client,
+    get_ai_model,
+    create_chat_completion,
+    get_embedding_model_name,
+    flatten_to_text,
+    normalize_string_list,
+    parse_llm_json,
+)
 from sentence_transformers import SentenceTransformer
 import faiss
 from flask_jwt_extended import jwt_required, get_jwt_identity
@@ -314,8 +322,12 @@ Lalu SALIN SEMUA ISINYA ke dalam JSON tanpa pengurangan sedikitpun.
             ],
         )
         ai_json = completion.choices[0].message.content
-        ai_json = re.sub(r"^```json\s*|\s*```$", "", ai_json.strip(), flags=re.MULTILINE)
-        parsed = json.loads(ai_json)
+        parsed = parse_llm_json(ai_json)
+        for field in ("subjective", "objective", "assessment", "plan", "tindakan_lanjutan", "keterangan"):
+            if field in parsed and parsed[field] is not None:
+                parsed[field] = flatten_to_text(parsed[field])
+        for list_field in ("SDKI", "SIKI", "SLKI"):
+            parsed[list_field] = normalize_string_list(parsed.get(list_field))
     except Exception as e:
         parsed = {
             "subjective": final_subjective, "objective": final_objective,
