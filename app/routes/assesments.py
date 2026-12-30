@@ -37,6 +37,75 @@ def query_contains_rm_keyword(text):
     keywords = ["nomor rekam medis", "no rekam medis", "no rm", "norm", "no. rm", "no.rm", "rm", "rekam medis"]
     return any(kw in text.lower() for kw in keywords)
 
+
+def _flatten_to_text(value):
+    """Convert nested dict/list values from LLM into clean readable Indonesian text."""
+    if value is None:
+        return ""
+    if isinstance(value, str):
+        return value.strip()
+    if isinstance(value, dict):
+        parts = []
+        for k, v in value.items():
+            flat_v = _flatten_to_text(v)
+            if not flat_v:
+                continue
+            label = str(k).replace("_", " ").strip().capitalize()
+            parts.append(f"{label}: {flat_v}")
+        return "; ".join(parts)
+    if isinstance(value, list):
+        parts = [_flatten_to_text(item) for item in value]
+        return ", ".join(p for p in parts if p)
+    return str(value).strip()
+
+
+def sanitize_assessment_data(parsed_data):
+    """Ensure all Flutter-displayed leaf fields are clean strings (no raw {key: val} maps)."""
+    if not isinstance(parsed_data, dict):
+        return parsed_data
+
+    root = parsed_data.get("asesmen_awal_keperawatan")
+    target = root if isinstance(root, dict) else parsed_data
+
+    section_keys = {
+        "informasi_umum",
+        "kunjungan",
+        "tanda_vital",
+        "pemeriksaan_fisik",
+        "asesmen_nyeri",
+        "skrining_gizi",
+        "skrining_risiko_jatuh",
+        "status_psikososial",
+        "rencana_perawatan",
+        "administrasi",
+        "edukasi",
+        "riwayat_kesehatan",
+    }
+
+    for key, val in list(target.items()):
+        key_lower = str(key).lower()
+        if key_lower in section_keys and isinstance(val, dict):
+            cleaned_section = {}
+            for sub_k, sub_v in val.items():
+                if key_lower == "pemeriksaan_fisik" and str(sub_k).lower() == "tanda_vital" and isinstance(sub_v, dict):
+                    cleaned_section[sub_k] = {tv_k: _flatten_to_text(tv_v) for tv_k, tv_v in sub_v.items()}
+                else:
+                    cleaned_section[sub_k] = _flatten_to_text(sub_v)
+            target[key] = cleaned_section
+        elif key_lower == "masalah_keperawatan":
+            if isinstance(val, list):
+                target[key] = [_flatten_to_text(item) for item in val if _flatten_to_text(item)]
+            elif isinstance(val, dict):
+                target[key] = [f"{str(k).replace('_', ' ').capitalize()}: {_flatten_to_text(v)}" for k, v in val.items() if _flatten_to_text(v)]
+            elif val is not None:
+                text = _flatten_to_text(val)
+                target[key] = [text] if text else []
+        elif key_lower in {"keluhan_utama", "alergi", "rencana_asuhan_keperawatan"}:
+            if isinstance(val, (dict, list)):
+                target[key] = _flatten_to_text(val)
+
+    return parsed_data
+
 def initialize_faiss_index():
     global FAISS_INDEX
     if FAISS_INDEX is None:
@@ -107,6 +176,7 @@ def get_assesments():
                 konten_data = json.loads(konten_data)
             except:
                 pass 
+        konten_data = sanitize_assessment_data(konten_data)
 
         data.append({
             "id": a.id,
@@ -135,6 +205,7 @@ def get_assesment(assesment_id):
             konten = json.loads(konten)
         except Exception:
             pass
+    konten = sanitize_assessment_data(konten)
 
     data = {
         "id": assesment.id,
@@ -206,26 +277,120 @@ def create_assesment():
     # AI Generation
     try:
         prompt = f"""
-        Berdasarkan data historis asesmen sebelumnya:
-        {context}
+Berdasarkan data historis asesmen sebelumnya:
+{context}
 
-        Susun JSON terstruktur untuk ASESMEN AWAL KEPERAWATAN RAWAT INAP.
-        Root key: "asesmen_awal_keperawatan".
-        Pastikan semua field terisi: informasi_umum, tanda_vital, keluhan_utama, pemeriksaan_fisik, rencana_asuhan_keperawatan, dll.
-        Nomor rekam medis pasien: {rm_info}
-        Query baru pasien: {query}
-        """
+Susun JSON terstruktur untuk ASESMEN AWAL KEPERAWATAN RAWAT INAP dalam Bahasa Indonesia medis yang baku, akurat, dan rapi.
+Nomor rekam medis pasien: {rm_info}
+Transkrip / Query baru pasien:
+{query}
+
+ATURAN WAJIB (JANGAN DILANGGAR):
+1. Kembalikan HANYA JSON valid (tanpa teks tambahan di luar JSON).
+2. Root key WAJIB: "asesmen_awal_keperawatan".
+3. SEMUA nilai field di dalam informasi_umum, kunjungan, tanda_vital, pemeriksaan_fisik, asesmen_nyeri, skrining_gizi, skrining_risiko_jatuh, status_psikososial, keluhan_utama, alergi, dan rencana_perawatan WAJIB berupa STRING TUNGGAL (teks biasa).
+4. DILARANG KERAS membuat nested object {{...}} di dalam field pemeriksaan_fisik seperti thorak_dan_payudara, jantung, abdomen, kepala, mata, tht, mulut, leher, urogenital, ekstremitas, atau integumen. Gabungkan hasil inspeksi/palpasi/perkusi/auskultasi menjadi satu kalimat teks biasa yang rapi (contoh: "Inspeksi simetris, palpasi fremitus taktil normal, perkusi sonor, auskultasi bunyi napas vesikuler tanpa ronki/wheezing").
+5. Gunakan istilah medis Bahasa Indonesia yang benar (misal: "perkusi sonor", "tidak ada nyeri tekan"). Jangan mengarang istilah aneh. Jika data tidak disebutkan dalam transkrip, isi "-".
+
+STRUKTUR JSON WAJIB:
+{{
+  "asesmen_awal_keperawatan": {{
+    "informasi_umum": {{
+      "nomor_rekam_medis": "{rm_info}",
+      "nama_lengkap": "...",
+      "jenis_kelamin": "...",
+      "tanggal_lahir": "...",
+      "alamat": "...",
+      "pekerjaan": "...",
+      "status_perkawinan": "...",
+      "penanggung_jawab": "...",
+      "pendamping": "...",
+      "kontak_penanggung_jawab": "..."
+    }},
+    "kunjungan": {{
+      "tanggal_masuk": "...",
+      "waktu_masuk": "...",
+      "poliklinik_tujuan": "...",
+      "cara_masuk": "..."
+    }},
+    "keluhan_utama": "...",
+    "alergi": "...",
+    "tanda_vital": {{
+      "tekanan_darah": "...",
+      "denyut_nadi": "...",
+      "laju_pernapasan": "...",
+      "suhu_tubuh_c": "..."
+    }},
+    "pemeriksaan_fisik": {{
+      "kesadaran": "...",
+      "kepala": "...",
+      "mata": "...",
+      "tht": "...",
+      "mulut": "...",
+      "leher": "...",
+      "thorak_dan_payudara": "...",
+      "jantung": "...",
+      "abdomen": "...",
+      "urogenital": "...",
+      "ekstremitas": "...",
+      "integumen": "..."
+    }},
+    "asesmen_nyeri": {{
+      "sifat": "...",
+      "lokasi": "...",
+      "pencetus": "...",
+      "penghilang": "...",
+      "skala": "..."
+    }},
+    "skrining_gizi": {{
+      "skor": "...",
+      "tinggi_badan": "...",
+      "berat_badan": "...",
+      "IMT": "...",
+      "penurunan_berat_badan": "...",
+      "status_gizi": "..."
+    }},
+    "skrining_risiko_jatuh": {{
+      "skor": "...",
+      "kategori": "...",
+      "alat_bantu_jalan": "..."
+    }},
+    "status_psikososial": {{
+      "bahasa": "...",
+      "komunikasi_dan_interaksi": "...",
+      "status_emosional": "...",
+      "kebutuhan_ibadah": "...",
+      "pemahaman": "..."
+    }},
+    "masalah_keperawatan": ["..."],
+    "rencana_perawatan": {{
+      "rencana_asuhan_keperawatan": "..."
+    }}
+  }}
+}}
+"""
 
         completion = create_chat_completion(
+            temperature=0.1,
             messages=[
-                {"role": "system", "content": "Anda adalah asisten medis yang menyusun data asesmen."},
+                {
+                    "role": "system",
+                    "content": "Anda adalah perawat klinis senior yang menyusun data asesmen awal keperawatan dalam JSON valid dengan Bahasa Indonesia medis yang baku. Semua nilai pemeriksaan fisik harus berupa string tunggal, bukan nested object.",
+                },
                 {"role": "user", "content": prompt},
             ],
         )
         ai_resp = completion.choices[0].message.content
         ai_json = re.sub(r"<\｜begin▁of▁sentence｜>", "", ai_resp).strip()
-        ai_json = re.sub(r"^```json\s*|\s*```$", "", ai_json, flags=re.MULTILINE)
-        parsed_data = json.loads(ai_json)
+        ai_json = re.sub(r"^```json\s*|\s*```$", "", ai_json, flags=re.MULTILINE).strip()
+        try:
+            parsed_data = json.loads(ai_json)
+        except json.JSONDecodeError:
+            match = re.search(r"\{.*\}", ai_json, flags=re.DOTALL)
+            if not match:
+                raise
+            parsed_data = json.loads(match.group(0))
+        parsed_data = sanitize_assessment_data(parsed_data)
 
     except Exception as e:
         parsed_data = {"error": str(e), "raw_response": ai_json if 'ai_json' in locals() else ""}
