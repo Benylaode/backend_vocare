@@ -7,16 +7,22 @@ from flask import jsonify
 
 
 def get_openai_client():
-    """Return an OpenAI client configured from environment variables."""
+    """Return an OpenAI-compatible client configured for OpenRouter."""
     load_dotenv()
-    api_key = os.getenv("OPENAI_API_KEY")
-    base_url = os.getenv("OPENAI_BASE_URL")
-    if base_url:
-        return OpenAI(base_url=base_url, api_key=api_key)
-    return OpenAI(api_key=api_key)
+    api_key = (
+        os.getenv("OPENROUTER_API_KEY")
+        or os.getenv("OPENROUTER_API_KEY_KU")
+        or os.getenv("OPENAI_API_KEY")
+    )
+    base_url = os.getenv("OPENROUTER_BASE_URL", "https://openrouter.ai/api/v1")
+    default_headers = {
+        "HTTP-Referer": os.getenv("OPENROUTER_SITE_URL", "https://vocareapi.tech"),
+        "X-Title": os.getenv("OPENROUTER_APP_NAME", "Vocare Backend"),
+    }
+    return OpenAI(base_url=base_url, api_key=api_key, default_headers=default_headers)
 
 
-def get_ai_model(default="gpt-5.4-mini"):
+def get_ai_model(default="deepseek/deepseek-chat-v3.1"):
     """Return the configured AI model name."""
     load_dotenv()
     return os.getenv("API_MODEL", default)
@@ -31,18 +37,15 @@ def get_embedding_model_name():
 
 
 def create_chat_completion(messages, temperature=None, model=None, reasoning_effort=None):
-    """Call Chat Completions with model-appropriate reasoning/temperature params."""
+    """Call Chat Completions via OpenRouter with clean defaults."""
     client = get_openai_client()
     target_model = model or get_ai_model()
     kwargs = {"model": target_model, "messages": messages}
 
-    is_reasoning_model = target_model.startswith(("gpt-5", "o1", "o3", "o4"))
-    if is_reasoning_model:
-        effort = reasoning_effort or os.getenv("REASONING_EFFORT", "low")
-        if effort:
-            kwargs["reasoning_effort"] = effort
-    elif temperature is not None:
+    if temperature is not None:
         kwargs["temperature"] = temperature
+    if reasoning_effort:
+        kwargs["reasoning_effort"] = reasoning_effort
 
     return client.chat.completions.create(**kwargs)
 
