@@ -1,6 +1,8 @@
 import os
+import re
+import time
 from dotenv import load_dotenv
-from openai import OpenAI
+from openai import OpenAI, RateLimitError, APIConnectionError
 from flask_jwt_extended import verify_jwt_in_request, get_jwt
 from functools import wraps
 from flask import jsonify
@@ -22,7 +24,7 @@ def get_openai_client():
     return OpenAI(base_url=base_url, api_key=api_key, default_headers=default_headers)
 
 
-def get_ai_model(default="deepseek/deepseek-chat-v3.1"):
+def get_ai_model(default="nvidia/nemotron-3-ultra-550b-a55b:free"):
     """Return the configured AI model name."""
     load_dotenv()
     return os.getenv("API_MODEL", default)
@@ -37,7 +39,7 @@ def get_embedding_model_name():
 
 
 def create_chat_completion(messages, temperature=None, model=None, reasoning_effort=None):
-    """Call Chat Completions via OpenRouter with clean defaults."""
+    """Call Chat Completions via OpenRouter and strip <think> blocks if present."""
     client = get_openai_client()
     target_model = model or get_ai_model()
     kwargs = {"model": target_model, "messages": messages}
@@ -47,7 +49,25 @@ def create_chat_completion(messages, temperature=None, model=None, reasoning_eff
     if reasoning_effort:
         kwargs["reasoning_effort"] = reasoning_effort
 
-    return client.chat.completions.create(**kwargs)
+    for attempt in range(2):
+        try:
+            completion = client.chat.completions.create(**kwargs)
+            break
+        except (RateLimitError, APIConnectionError):
+            if attempt == 1:
+                raise
+            time.sleep(2)
+
+    if completion.choices and completion.choices[0].message.content:
+        cleaned = re.sub(
+            r"<think>.*?</think>",
+            "",
+            completion.choices[0].message.content,
+            flags=re.DOTALL,
+        ).strip()
+        completion.choices[0].message.content = cleaned
+
+    return completion
 
 
 def role_required(*required_roles):
